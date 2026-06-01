@@ -1,0 +1,163 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Company Reviews</title>
+    <link rel="stylesheet" href="styles.css">
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script crossorigin src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+  </head>
+  <body>
+    <h1>Company Reviews</h1>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      function App(){
+        const [companies, setCompanies] = useState([]);
+        const [selected, setSelected] = useState(null);
+        const [search, setSearch] = useState('');
+        const [city, setCity] = useState('');
+
+        const fetchCompanies = async () =>{
+          const q = new URLSearchParams();
+          if (search) q.set('search', search);
+          if (city) q.set('city', city);
+          const res = await fetch('/api/companies?'+q.toString());
+          const data = await res.json();
+          setCompanies(data);
+        }
+
+        useEffect(()=>{ fetchCompanies(); },[]);
+
+        const handleAddCompany = async (e) =>{
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const body = Object.fromEntries(fd.entries());
+          const res = await fetch('/api/companies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+          const data = await res.json();
+          e.target.reset();
+          fetchCompanies();
+          setSelected(data);
+        }
+
+        const openCompany = async (c) =>{
+          const res = await fetch('/api/companies/'+c.id);
+          const data = await res.json();
+          setSelected(data);
+        }
+
+        return (
+          <div>
+            <div className="row">
+              <div style={{flex:1}} className="card">
+                <h3>Add Company</h3>
+                <form onSubmit={handleAddCompany}>
+                  <input name="name" placeholder="Company name" required />
+                  <input name="location" placeholder="Location" />
+                  <input name="foundedOn" placeholder="Founded on" />
+                  <input name="city" placeholder="City" />
+                  <input name="logo" placeholder="Logo URL (optional)" />
+                  <textarea name="description" placeholder="Description"></textarea>
+                  <button type="submit">Add Company</button>
+                </form>
+              </div>
+
+              <div style={{flex:2}} className="card">
+                <h3>Companies</h3>
+                <div style={{display:'flex',gap:8}}>
+                  <input placeholder="Search" value={search} onChange={e=>setSearch(e.target.value)} />
+                  <input placeholder="City" value={city} onChange={e=>setCity(e.target.value)} />
+                  <button onClick={fetchCompanies}>Filter</button>
+                </div>
+                <div className="company-list" style={{marginTop:10}}>
+                  {companies.map(c=> (
+                    <div key={c.id} className="card">
+                      <div style={{display:'flex',alignItems:'center',gap:8}}>
+                        <img src={c.logo||'https://via.placeholder.com/64'} style={{width:64,height:64,objectFit:'cover'}} />
+                        <div style={{flex:1}}>
+                          <strong>{c.name}</strong>
+                          <div style={{fontSize:12,color:'#555'}}>{c.city} • {c.location}</div>
+                        </div>
+                        <button onClick={()=>openCompany(c)}>View</button>
+                      </div>
+                      <div style={{marginTop:8,fontSize:13}}>{c.description}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {selected && (
+              <div className="card" style={{marginTop:16}}>
+                <button onClick={()=>setSelected(null)}>Back</button>
+                <h2>{selected.name}</h2>
+                <div style={{display:'flex',gap:12,alignItems:'center'}}>
+                  <img src={selected.logo||'https://via.placeholder.com/96'} style={{width:96,height:96}} />
+                  <div>
+                    <div>{selected.city} • {selected.location}</div>
+                    <div>Average Rating: <strong>{selected.averageRating||0}</strong></div>
+                    <div style={{marginTop:8}}>{selected.description}</div>
+                  </div>
+                </div>
+
+                <div className="reviews">
+                  <h3>Reviews</h3>
+                  <AddReview companyId={selected.id} onAdded={async ()=>{ const res = await fetch('/api/companies/'+selected.id); const d = await res.json(); setSelected(d); }} />
+
+                  <div style={{marginTop:8}}>
+                    {selected.reviews && selected.reviews.length ? selected.reviews.map(r=> (
+                      <div key={r.id} className="review">
+                        <div style={{display:'flex',justifyContent:'space-between'}}>
+                          <div><strong>{r.fullName}</strong> — <small>{r.subject}</small></div>
+                          <div>
+                            <span className="star">{'★'.repeat(r.rating)}</span>
+                            <button onClick={async ()=>{ await fetch(`/api/companies/${selected.id}/reviews/${r.id}/like`,{method:'PUT'}); const res = await fetch('/api/companies/'+selected.id); const d = await res.json(); setSelected(d); }}>Like ({r.likes||0})</button>
+                          </div>
+                        </div>
+                        <div style={{marginTop:6}}>{r.text}</div>
+                      </div>
+                    )) : <div>No reviews yet</div>}
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </div>
+        )
+      }
+
+      function AddReview({companyId, onAdded}){
+        const handle = async (e) =>{
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          const body = Object.fromEntries(fd.entries());
+          body.rating = Number(body.rating||0);
+          await fetch(`/api/companies/${companyId}/reviews`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+          e.target.reset();
+          onAdded();
+        }
+        return (
+          <form onSubmit={handle} style={{marginTop:8}}>
+            <input name="fullName" placeholder="Full name" required />
+            <input name="subject" placeholder="Subject" />
+            <textarea name="text" placeholder="Write your review" required />
+            <select name="rating" defaultValue="5">
+              <option value="5">5</option>
+              <option value="4">4</option>
+              <option value="3">3</option>
+              <option value="2">2</option>
+              <option value="1">1</option>
+            </select>
+            <button type="submit">Submit Review</button>
+          </form>
+        )
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
